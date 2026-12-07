@@ -41,49 +41,153 @@ create index if not exists batch_allocations_created_at_idx on public.batch_allo
 create index if not exists batch_allocations_bench_slot_idx on public.batch_allocations(bench_id, slot);
 create index if not exists fault_tickets_queue_idx on public.fault_tickets(status, created_at desc);
 
+create table if not exists public.lab_members (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  role text not null default 'Student'
+    check (role in ('Faculty / Lab In-Charge', 'Student', 'Lab Technician'))
+);
+
+create or replace function public.current_lab_role()
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select role from public.lab_members where user_id = auth.uid()
+$$;
+
+create or replace function public.create_lab_member_profile()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.lab_members (user_id, role)
+  values (new.id, 'Student')
+  on conflict (user_id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created_labflow on auth.users;
+create trigger on_auth_user_created_labflow
+  after insert on auth.users
+  for each row execute function public.create_lab_member_profile();
+
+insert into public.lab_members (user_id, role)
+select id, 'Student' from auth.users
+on conflict (user_id) do nothing;
+
+create or replace function public.sync_bench_status_from_ticket()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'INSERT' and new.status = 'Active' then
+    update public.lab_benches set status = 'Faulty' where id = new.bench_id;
+  elsif tg_op = 'UPDATE' and old.status = 'Active' and new.status = 'Repaired' then
+    update public.lab_benches
+    set status = case when exists (
+      select 1 from public.fault_tickets
+      where bench_id = new.bench_id and id <> new.id and status = 'Active'
+    ) then 'Faulty' else 'Working' end
+    where id = new.bench_id;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists sync_bench_status_from_ticket on public.fault_tickets;
+create trigger sync_bench_status_from_ticket
+  after insert or update of status on public.fault_tickets
+  for each row execute function public.sync_bench_status_from_ticket();
+
 alter table public.lab_benches enable row level security;
 alter table public.experiments enable row level security;
 alter table public.batch_allocations enable row level security;
 alter table public.fault_tickets enable row level security;
+alter table public.lab_members enable row level security;
 
 drop policy if exists "Public can view lab benches" on public.lab_benches;
-create policy "Public can view lab benches" on public.lab_benches
-  for select to anon using (true);
 drop policy if exists "Public can update known lab benches" on public.lab_benches;
-create policy "Public can update known lab benches" on public.lab_benches
-  for update to anon using (id like 'bench-%') with check (id like 'bench-%');
+drop policy if exists "Authenticated members can view lab benches" on public.lab_benches;
+create policy "Authenticated members can view lab benches" on public.lab_benches
+  for select to authenticated using (true);
+drop policy if exists "Lab staff can update bookings" on public.lab_benches;
+create policy "Lab staff can update bookings" on public.lab_benches
+  for update to authenticated
+  using (public.current_lab_role() in ('Faculty / Lab In-Charge', 'Lab Technician'))
+  with check (public.current_lab_role() in ('Faculty / Lab In-Charge', 'Lab Technician'));
 
 drop policy if exists "Public can view experiments" on public.experiments;
-create policy "Public can view experiments" on public.experiments
-  for select to anon using (true);
+drop policy if exists "Authenticated members can view experiments" on public.experiments;
+create policy "Authenticated members can view experiments" on public.experiments
+  for select to authenticated using (true);
 
 drop policy if exists "Public can view batch allocations" on public.batch_allocations;
-create policy "Public can view batch allocations" on public.batch_allocations
-  for select to anon using (true);
 drop policy if exists "Public can create bounded batch allocations" on public.batch_allocations;
-create policy "Public can create bounded batch allocations" on public.batch_allocations
-  for insert to anon with check (batch_size between 1 and 120 and students_per_bench between 1 and 4 and length(trim(batch_name)) between 1 and 120);
 drop policy if exists "Public can reset batch allocations" on public.batch_allocations;
-create policy "Public can reset batch allocations" on public.batch_allocations
-  for delete to anon using (true);
+drop policy if exists "Authenticated members can view batch allocations" on public.batch_allocations;
+create policy "Authenticated members can view batch allocations" on public.batch_allocations
+  for select to authenticated using (true);
+drop policy if exists "Lab staff can create bounded batch allocations" on public.batch_allocations;
+create policy "Lab staff can create bounded batch allocations" on public.batch_allocations
+  for insert to authenticated
+  with check (
+    public.current_lab_role() in ('Faculty / Lab In-Charge', 'Lab Technician')
+    and batch_size between 1 and 120
+    and students_per_bench between 1 and 4
+    and length(trim(batch_name)) between 1 and 120
+  );
 
 drop policy if exists "Public can view fault tickets" on public.fault_tickets;
-create policy "Public can view fault tickets" on public.fault_tickets
-  for select to anon using (true);
 drop policy if exists "Public can create bounded fault tickets" on public.fault_tickets;
-create policy "Public can create bounded fault tickets" on public.fault_tickets
-  for insert to anon with check (length(trim(description)) between 1 and 300 and status = 'Active');
 drop policy if exists "Public can update fault tickets" on public.fault_tickets;
-create policy "Public can update fault tickets" on public.fault_tickets
-  for update to anon using (true) with check (status in ('Active', 'Repaired'));
 drop policy if exists "Public can reset fault tickets" on public.fault_tickets;
-create policy "Public can reset fault tickets" on public.fault_tickets
-  for delete to anon using (true);
+drop policy if exists "Authenticated members can view fault tickets" on public.fault_tickets;
+create policy "Authenticated members can view fault tickets" on public.fault_tickets
+  for select to authenticated using (true);
+drop policy if exists "Authenticated members can report bounded faults" on public.fault_tickets;
+create policy "Authenticated members can report bounded faults" on public.fault_tickets
+  for insert to authenticated
+  with check (
+    status = 'Active'
+    and length(trim(description)) between 1 and 300
+    and length(trim(reported_by)) between 1 and 80
+  );
+drop policy if exists "Lab staff can close active fault tickets" on public.fault_tickets;
+create policy "Lab staff can close active fault tickets" on public.fault_tickets
+  for update to authenticated
+  using (
+    status = 'Active'
+    and public.current_lab_role() in ('Faculty / Lab In-Charge', 'Lab Technician')
+  )
+  with check (
+    status = 'Repaired'
+    and public.current_lab_role() in ('Faculty / Lab In-Charge', 'Lab Technician')
+  );
 
-grant select, update on public.lab_benches to anon;
-grant select on public.experiments to anon;
-grant select, insert, delete on public.batch_allocations to anon;
-grant select, insert, update, delete on public.fault_tickets to anon;
+drop policy if exists "Members can view their own lab profile" on public.lab_members;
+create policy "Members can view their own lab profile" on public.lab_members
+  for select to authenticated using (user_id = auth.uid());
+
+revoke all on public.lab_benches, public.experiments, public.batch_allocations, public.fault_tickets, public.lab_members from public, anon, authenticated;
+grant usage on schema public to authenticated;
+grant select on public.lab_benches, public.experiments, public.batch_allocations, public.fault_tickets to authenticated;
+grant update (booked_slot, usage_count) on public.lab_benches to authenticated;
+grant insert on public.batch_allocations to authenticated;
+grant insert on public.fault_tickets to authenticated;
+grant update (status, repaired_at) on public.fault_tickets to authenticated;
+grant select on public.lab_members to authenticated;
+
+revoke all on function public.current_lab_role() from public, anon;
+grant execute on function public.current_lab_role() to authenticated;
+revoke all on function public.create_lab_member_profile() from public, anon, authenticated;
+revoke all on function public.sync_bench_status_from_ticket() from public, anon, authenticated;
 
 insert into public.lab_benches (id, name, hardware, usage_count, booked_slot, status) values
   ('bench-01', 'Bench 01', array['CRO', 'Function Generator', 'DC Power Supply', 'Digital Multimeter', 'FPGA Kit'], 51, null, 'Working'),

@@ -12,7 +12,7 @@ Laboratory teams often track bench availability, equipment faults, practical gro
 
 ## Proposed Solution
 
-LabFlow provides a shared lab floor view with equipment status, a constraint-based batch scheduler, a maintenance queue, and a pre-lab measurement analyzer that creates focused viva prompts. It runs immediately in a validated browser-local demo mode and can persist shared data to Supabase when configured.
+LabFlow provides a lab floor view, a constraint-based batch scheduler, a maintenance queue, and a pre-lab measurement analyzer. Supabase email/password accounts protect shared cloud data; reviewers can still open a browser-local demo without signing in.
 
 ## Approach and Logic
 
@@ -32,15 +32,26 @@ LabFlow provides a shared lab floor view with equipment status, a constraint-bas
 
 ## Supabase and Vercel Setup
 
-1. Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL Editor.
+1. Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL Editor. For an existing LabFlow project, run the updated file again to replace its old anonymous policies with authenticated policies; the migration preserves existing lab rows and demo records.
 2. Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` using the project's URL and public anon/publishable key. Never put a `service_role` or `sb_secret_` key in a `VITE_` variable.
-3. Install and run locally with `npm install` and `npm run dev`. Without valid, reachable Supabase credentials, LabFlow automatically uses its seeded local demo data.
+3. Install and run locally with `npm install` and `npm run dev`. If Supabase is unavailable or not configured, LabFlow uses seeded browser-local demo data. When cloud is available, users sign in or create an account before accessing shared records.
 4. In Vercel, import the Git repository, keep the default Vite build command (`npm run build`) and output directory (`dist`), and add the two public Supabase environment variables for the Production, Preview, and Development environments as needed.
-5. Deploy. `vercel.json` directs application routes to `index.html` and adds the configured security response headers.
+5. In Supabase Auth settings, configure the site URL and allowed redirect URLs for the Vercel domain. Email confirmation may be enabled; new users then confirm their email before signing in.
+6. Deploy. `vercel.json` directs application routes to `index.html` and adds the configured security response headers.
+
+New accounts receive the Student role. A project administrator can promote a trusted account to a staff role in the Supabase SQL Editor after signup, for example:
+
+```sql
+update public.lab_members
+set role = 'Faculty / Lab In-Charge'
+where user_id = (select id from auth.users where email = 'staff@example.edu');
+```
+
+Use `Lab Technician` instead for a technician account. Do not let users choose their own staff role during signup.
 
 ## Working Methodology
 
-The interface supports three role perspectives: Faculty / Lab In-Charge, Student, and Lab Technician. Faculty coordinate benches and batches, students use the pre-lab analyzer, and technicians manage repair tickets. Role switching is a client-side workflow aid, not authentication. Reset Demo Data restores the original 12 benches and clears allocations and tickets in the selected persistence mode.
+Cloud users receive one database-assigned role: Faculty / Lab In-Charge, Student, or Lab Technician. Faculty and technicians can schedule batches and repair tickets; students can use pre-lab analysis and report faults. The local demo allows role previewing without changing cloud records.
 
 ## Security and Code Quality Measures
 
@@ -48,7 +59,8 @@ The interface supports three role perspectives: Faculty / Lab In-Charge, Student
 - Browser configuration reads only Vite environment variables and rejects server-only Supabase keys at runtime.
 - Text fields are trimmed and bounded; batch names are limited to 120 characters and ticket descriptions to 300. Numeric values are finite and clamped to supported ranges.
 - Browser storage parsing is guarded and schema-validated. React renders user strings as text; the app does not use HTML injection, dynamic code evaluation, or document-writing APIs.
-- RLS is enabled for every application table, with separate table/operation policies and database constraints. This no-login campus demo grants the public `anon` role access needed for shared read/write behavior, so RLS is not an identity boundary. Do not store sensitive or personally identifying student information in this configuration. For production use with private data, add Supabase Auth and restrict policies to authenticated users and institution-specific roles.
+- RLS is enabled for every application table. Anonymous database access is revoked; authenticated policies use database-assigned roles, and new accounts default to Student. Staff roles must be assigned by a trusted project administrator. Ticket triggers synchronize bench status inside the database.
+- Local demo mode uses synthetic browser-local data and does not sign in. Do not enter real student records in the demo.
 - The Supabase anon key is intended for browser use with RLS; service-role and secret keys must remain server-side.
 - Vercel sends `X-Content-Type-Options`, `X-Frame-Options`, and `Referrer-Policy` headers.
 
@@ -57,5 +69,5 @@ The interface supports three role perspectives: Faculty / Lab In-Charge, Student
 - A bench can support one confirmed practical booking per time slot, and the selected students-per-bench value determines its allocation capacity.
 - Roll numbers are generated from a user-provided prefix and starting integer; the demo does not hold a student directory.
 - Hardware inventories and experiment requirements are illustrative ECE teaching-lab data and can be adapted in the seed data.
-- With Supabase configured, the schema migration must be applied before the cloud connection is considered ready. If the cloud becomes unavailable, new changes go to local browser storage and are not automatically synchronized back to Supabase.
+- With Supabase configured, run the schema SQL before using authenticated cloud mode. If the cloud becomes unavailable, changes go to browser-local storage and are not automatically synchronized back to Supabase.
 - Browser-local fallback is device- and browser-specific. Use Supabase for shared campus records.

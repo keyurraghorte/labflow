@@ -45,6 +45,11 @@ interface TicketRow extends Record<string, unknown> {
   repaired_at: string | null
 }
 
+interface LabMemberRow extends Record<string, unknown> {
+  user_id: string
+  role: 'Faculty / Lab In-Charge' | 'Student' | 'Lab Technician'
+}
+
 export interface Database {
   public: {
     Tables: {
@@ -52,6 +57,7 @@ export interface Database {
       experiments: Table<ExperimentRow, ExperimentRow>
       batch_allocations: Table<AllocationRow, Omit<AllocationRow, 'id' | 'created_at'> & { id?: string; created_at?: string }>
       fault_tickets: Table<TicketRow, Omit<TicketRow, 'id' | 'created_at' | 'repaired_at'> & { id?: string; created_at?: string; repaired_at?: string | null }>
+      lab_members: Table<LabMemberRow, LabMemberRow>
     }
     Views: Record<string, never>
     Functions: Record<string, never>
@@ -94,6 +100,6 @@ if (supabaseUrl) {
 
 export const supabase = supabaseUrl && supabaseAnonKey
   ? createClient<Database>(supabaseUrl, supabaseAnonKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
+      auth: { persistSession: true, autoRefreshToken: true },
     })
   : null

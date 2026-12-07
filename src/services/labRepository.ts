@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase'
-import type { BenchAllocation, Experiment, FaultTicket, HardwareStatus, LabBench, LabSnapshot, RepositoryMode } from '../types/lab'
+import type { BenchAllocation, Experiment, FaultTicket, HardwareStatus, LabBench, LabSnapshot, RepositoryMode, UserRole } from '../types/lab'
 
 const STORAGE_KEY = 'labflow.snapshot.v1'
 
@@ -103,6 +103,17 @@ class LabRepository {
     return this.mode
   }
 
+  useLocalDemo(): void {
+    this.mode = 'local'
+  }
+
+  async getUserRole(userId: string): Promise<UserRole> {
+    if (!supabase) throw new Error('Supabase authentication is not configured.')
+    const { data, error } = await supabase.from('lab_members').select('role').eq('user_id', userId).single()
+    if (error) throw error
+    return data.role
+  }
+
   async initialize(): Promise<void> {
     if (!supabase) {
       this.mode = 'local'
@@ -193,8 +204,6 @@ class LabRepository {
           repaired_at: ticket.repairedAt,
         })
         if (error) throw error
-        const { error: updateError } = await supabase.from('lab_benches').update({ status: 'Faulty' }).eq('id', ticket.benchId)
-        if (updateError) throw updateError
         return
       } catch {
         this.mode = 'local'
@@ -216,8 +225,6 @@ class LabRepository {
       try {
         const { error } = await supabase.from('fault_tickets').update({ status: 'Repaired', repaired_at: repairedAt }).eq('id', ticketId)
         if (error) throw error
-        const { error: updateError } = await supabase.from('lab_benches').update({ status: 'Working' }).eq('id', ticket.benchId)
-        if (updateError) throw updateError
         return
       } catch {
         this.mode = 'local'
@@ -232,27 +239,6 @@ class LabRepository {
     const bench = snapshot.benches.find((item) => item.id === ticket.benchId)
     if (bench) bench.status = 'Working'
     writeLocalSnapshot(snapshot)
-  }
-
-  async resetDemoData(): Promise<void> {
-    if (this.mode === 'cloud' && supabase) {
-      try {
-        const { error: allocationError } = await supabase.from('batch_allocations').delete().gte('created_at', '1970-01-01T00:00:00.000Z')
-        if (allocationError) throw allocationError
-        const { error: ticketError } = await supabase.from('fault_tickets').delete().gte('created_at', '1970-01-01T00:00:00.000Z')
-        if (ticketError) throw ticketError
-        for (const bench of SEED_BENCHES) {
-          const { error } = await supabase.from('lab_benches').update({
-            status: bench.status, usage_count: bench.usageCount, booked_slot: bench.bookedSlot,
-          }).eq('id', bench.id)
-          if (error) throw error
-        }
-        return
-      } catch {
-        this.mode = 'local'
-      }
-    }
-    writeLocalSnapshot(seedSnapshot())
   }
 
   private async getBenchUsage(benchId: string): Promise<number> {
