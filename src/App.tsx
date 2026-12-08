@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { Activity, AlertTriangle, BookOpenCheck, Boxes, Cpu, FlaskConical, LayoutDashboard, LogOut, RotateCcw, ShieldCheck, Wrench } from 'lucide-react'
+import { Activity, AlertTriangle, BookOpenCheck, Boxes, Cpu, FlaskConical, LayoutDashboard, LoaderCircle, LogOut, RotateCcw, ShieldCheck, Wrench } from 'lucide-react'
 import { AuthPanel } from './components/AuthPanel'
 import { BenchGrid } from './components/BenchGrid'
 import { FaultModal } from './components/FaultModal'
@@ -35,12 +35,13 @@ export default function App() {
   const [mode, setMode] = useState<RepositoryMode>('local')
   const [session, setSession] = useState<Session | null>(null)
   const [authReady, setAuthReady] = useState(false)
-  const [localDemo, setLocalDemo] = useState(!supabase)
+  const [localDemo, setLocalDemo] = useState(false)
   const [role, setRole] = useState<UserRole>(facultyRole)
   const [view, setView] = useState<ViewId>('floor')
   const [faultBench, setFaultBench] = useState<LabBench | null>(null)
   const [notice, setNotice] = useState('')
   const [loadError, setLoadError] = useState('')
+  const [signingOut, setSigningOut] = useState(false)
 
   async function refreshSnapshot() {
     const nextSnapshot = await labRepository.getSnapshot()
@@ -50,7 +51,6 @@ export default function App() {
 
   useEffect(() => {
     if (!supabase) {
-      setLocalDemo(true)
       setAuthReady(true)
       return
     }
@@ -82,8 +82,13 @@ export default function App() {
       if (!active) return
       setSnapshot(nextSnapshot)
       setMode(labRepository.getMode())
-      if (session && labRepository.getMode() === 'cloud') setRole(await labRepository.getUserRole(session.user.id))
-      else setRole(facultyRole)
+      if (session && labRepository.getMode() === 'cloud') {
+        const userRole = await labRepository.getUserRole(session.user.id)
+        setRole(userRole)
+        if (userRole === technicianRole) setView('maintenance')
+      } else {
+        setRole(facultyRole)
+      }
     })().catch((error: unknown) => {
       if (active) setLoadError(error instanceof Error ? error.message : 'Could not load lab data.')
     })
@@ -133,8 +138,17 @@ export default function App() {
 
   async function handleSignOut() {
     if (!supabase) return
-    const { error } = await supabase.auth.signOut()
-    if (error) setNotice(error.message)
+    setSigningOut(true)
+    try {
+      const { error } = await supabase.auth.signOut()
+      if (error) {
+        setNotice(error.message)
+        setSigningOut(false)
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not sign out.')
+      setSigningOut(false)
+    }
   }
 
   const counts = useMemo(() => ({
@@ -145,7 +159,7 @@ export default function App() {
   }), [snapshot])
 
   if (!authReady) return <main className="grid min-h-screen place-items-center bg-canvas"><div className="flex items-center gap-3 text-sm font-medium text-muted"><span className="loading-dot" /> Checking your session…</div></main>
-  if (supabase && !session && !localDemo) return <AuthPanel onUseLocalDemo={() => { setLoadError(''); setLocalDemo(true) }} />
+  if (!localDemo && (!supabase || !session)) return <AuthPanel onUseLocalDemo={() => { setLoadError(''); setLocalDemo(true) }} />
   if (loadError) return <main className="grid min-h-screen place-items-center bg-canvas p-6"><section className="panel max-w-md p-6"><AlertTriangle className="mb-3 text-[#DC2626]" size={24} /><h1 className="section-title">Lab data unavailable</h1><p className="mt-2 text-sm text-muted">{loadError}</p><button className="primary-button mt-4" onClick={() => window.location.reload()} type="button"><RotateCcw size={15} /> Retry</button></section></main>
   if (!snapshot) return <main className="grid min-h-screen place-items-center bg-canvas"><div className="flex items-center gap-3 text-sm font-medium text-muted"><span className="loading-dot" /> Preparing the lab floor…</div></main>
 
@@ -163,7 +177,7 @@ export default function App() {
           <nav aria-label="Main navigation" className="flex gap-1 overflow-x-auto">
             {visibleNavigation.map((item) => { const Icon = item.icon; return <button aria-current={view === item.id ? 'page' : undefined} className={`nav-tab ${view === item.id ? 'nav-tab-active' : ''}`} key={item.id} onClick={() => setView(item.id)} type="button"><Icon size={15} />{item.label}</button> })}
           </nav>
-          {session && mode === 'cloud' ? <div className="flex flex-wrap items-center gap-2"><span className="rounded-md border border-line bg-[#FAFAF8] px-2.5 py-1.5 text-xs font-medium text-muted">{role} · {session.user.email}</span><button className="quiet-button" onClick={() => void handleSignOut()} type="button"><LogOut size={14} /> Sign out</button></div> : <div aria-label="Preview demo role" className="role-switch" role="group">{roles.map((item) => <button aria-pressed={role === item} className={`role-option ${role === item ? 'role-option-active' : ''}`} key={item} onClick={() => setRole(item)} type="button">{item}</button>)}</div>}
+          {session && mode === 'cloud' ? <div className="flex flex-wrap items-center gap-2"><span className="rounded-md border border-line bg-[#FAFAF8] px-2.5 py-1.5 text-xs font-medium text-muted">{role} · {session.user.email}</span><button className="quiet-button" disabled={signingOut} onClick={() => void handleSignOut()} type="button">{signingOut ? <LoaderCircle aria-hidden="true" className="animate-spin" size={14} /> : <LogOut size={14} />}{signingOut ? 'Signing out…' : 'Sign out'}</button></div> : <div aria-label="Preview demo role" className="role-switch" role="group">{roles.map((item) => <button aria-pressed={role === item} className={`role-option ${role === item ? 'role-option-active' : ''}`} key={item} onClick={() => setRole(item)} type="button">{item}</button>)}</div>}
         </div>
       </div>
     </header>

@@ -42,6 +42,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .select-chevron { position: absolute; top: 11px; right: 12px; color: #57534E; pointer-events: none; }
 .loading-dot { width: 8px; height: 8px; border-radius: 9999px; background: #0F766E; animation: pulse 900ms ease-in-out infinite alternate; }
 @keyframes pulse { from { opacity: .35; transform: scale(.85); } to { opacity: 1; transform: scale(1.05); } }
+.analysis-results { animation: analysis-enter 240ms ease-out both; }
+@keyframes analysis-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .analysis-results { animation: none; }
+}
 
 @media (max-width: 640px) {
   .role-switch { width: 100%; }
