@@ -1,30 +1,19 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { Activity, AlertTriangle, BookOpenCheck, Boxes, Cpu, FlaskConical, LayoutDashboard, LoaderCircle, LogOut, RotateCcw, ShieldCheck, Wrench } from 'lucide-react'
+import { Activity, AlertTriangle, Cpu, FlaskConical, LoaderCircle, LogOut, RotateCcw, ShieldCheck, Wrench } from 'lucide-react'
 import { AuthPanel } from './components/AuthPanel'
 import { BenchGrid } from './components/BenchGrid'
 import { FaultModal } from './components/FaultModal'
-import { MaintenanceQueue } from './components/MaintenanceQueue'
-import { PreLabPanel } from './components/PreLabPanel'
-import { SchedulerPanel } from './components/SchedulerPanel'
 import { StatusPill } from './components/StatusPill'
 import { labRepository } from './services/labRepository'
 import { supabase } from './lib/supabase'
 import type { LabBench, LabSnapshot, RepositoryMode, UserRole } from './types/lab'
+import { facultyRole, getVisibleNavigation, roles, technicianRole, type ViewId } from './utils/navigation'
 import { toAllocationRecords, type ScheduleDetails, type ScheduleResult } from './utils/scheduler'
 
-type ViewId = 'floor' | 'scheduler' | 'prelab' | 'maintenance'
-
-const facultyRole: UserRole = 'Faculty / Lab In-Charge'
-const studentRole: UserRole = 'Student'
-const technicianRole: UserRole = 'Lab Technician'
-const roles: UserRole[] = [facultyRole, studentRole, technicianRole]
-const navigation: { id: ViewId; label: string; icon: typeof LayoutDashboard; roles: UserRole[] }[] = [
-  { id: 'floor', label: 'Lab floor', icon: LayoutDashboard, roles },
-  { id: 'scheduler', label: 'Batch scheduler', icon: Boxes, roles: [facultyRole, technicianRole] },
-  { id: 'prelab', label: 'Pre-lab & viva', icon: BookOpenCheck, roles: [facultyRole, studentRole] },
-  { id: 'maintenance', label: 'Maintenance', icon: Wrench, roles: [facultyRole, technicianRole] },
-]
+const MaintenanceQueue = lazy(() => import('./components/MaintenanceQueue').then(({ MaintenanceQueue }) => ({ default: MaintenanceQueue })))
+const PreLabPanel = lazy(() => import('./components/PreLabPanel').then(({ PreLabPanel }) => ({ default: PreLabPanel })))
+const SchedulerPanel = lazy(() => import('./components/SchedulerPanel').then(({ SchedulerPanel }) => ({ default: SchedulerPanel })))
 
 function modeLabel(mode: RepositoryMode): string {
   return mode === 'cloud' ? 'Connected: Supabase Cloud' : 'Mode: Local Demo Fallback'
@@ -43,11 +32,11 @@ export default function App() {
   const [loadError, setLoadError] = useState('')
   const [signingOut, setSigningOut] = useState(false)
 
-  async function refreshSnapshot() {
+  const refreshSnapshot = useCallback(async () => {
     const nextSnapshot = await labRepository.getSnapshot()
     setSnapshot(nextSnapshot)
     setMode(labRepository.getMode())
-  }
+  }, [])
 
   useEffect(() => {
     if (!supabase) {
@@ -102,20 +91,20 @@ export default function App() {
     }
   }, [notice])
 
-  const visibleNavigation = useMemo(() => navigation.filter((item) => item.roles.includes(role)), [role])
+  const visibleNavigation = useMemo(() => getVisibleNavigation(role), [role])
 
   useEffect(() => {
     if (!visibleNavigation.some((item) => item.id === view)) setView(visibleNavigation[0]?.id ?? 'floor')
   }, [view, visibleNavigation])
 
-  async function handleSaveAllocation(request: ScheduleDetails, result: ScheduleResult) {
+  const handleSaveAllocation = useCallback(async (request: ScheduleDetails, result: ScheduleResult) => {
     const records = toAllocationRecords(result, request)
     await labRepository.saveAllocations(records)
     await refreshSnapshot()
     setNotice(`${result.assignedStudents} student${result.assignedStudents === 1 ? '' : 's'} allocated across ${records.length} bench${records.length === 1 ? '' : 'es'}.`)
-  }
+  }, [refreshSnapshot])
 
-  async function handleFault(description: string) {
+  const handleFault = useCallback(async (description: string) => {
     if (!faultBench) return
     await labRepository.reportFault({
       id: crypto.randomUUID(), benchId: faultBench.id, description: description.trim().slice(0, 300),
@@ -124,9 +113,9 @@ export default function App() {
     await refreshSnapshot()
     setNotice(`Maintenance ticket opened for ${faultBench.name}.`)
     setFaultBench(null)
-  }
+  }, [faultBench, refreshSnapshot, role])
 
-  async function handleRepair(ticketId: string) {
+  const handleRepair = useCallback(async (ticketId: string) => {
     try {
       await labRepository.repairTicket(ticketId)
       await refreshSnapshot()
@@ -134,9 +123,9 @@ export default function App() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not close the maintenance ticket.')
     }
-  }
+  }, [refreshSnapshot])
 
-  async function handleSignOut() {
+  const handleSignOut = useCallback(async () => {
     if (!supabase) return
     setSigningOut(true)
     try {
@@ -149,7 +138,9 @@ export default function App() {
       setNotice(error instanceof Error ? error.message : 'Could not sign out.')
       setSigningOut(false)
     }
-  }
+  }, [])
+
+  const closeFaultModal = useCallback(() => setFaultBench(null), [])
 
   const counts = useMemo(() => ({
     working: snapshot?.benches.filter((bench) => bench.status === 'Working').length ?? 0,
@@ -197,16 +188,18 @@ export default function App() {
         </div>
         <section><div className="mb-3 flex items-center justify-between gap-3"><div><h2 className="section-title">Equipment health</h2><p className="section-copy">Instrument sets, usage cycles, and current booking windows.</p></div><div className="hidden items-center gap-2 text-xs text-muted md:flex"><StatusPill status="Working" /><StatusPill status="Needs Calibration" /><StatusPill status="Faulty" /></div></div><BenchGrid benches={snapshot.benches} onReportFault={setFaultBench} /></section>
       </>}
-      {view === 'scheduler' && <SchedulerPanel allocations={snapshot.allocations} benches={snapshot.benches} experiments={snapshot.experiments} onSave={handleSaveAllocation} />}
-      {view === 'prelab' && <PreLabPanel />}
-      {view === 'maintenance' && <MaintenanceQueue benches={snapshot.benches} onRepair={handleRepair} tickets={snapshot.tickets} />}
+      <Suspense fallback={<ViewLoading />}>
+        {view === 'scheduler' && <SchedulerPanel allocations={snapshot.allocations} benches={snapshot.benches} experiments={snapshot.experiments} onSave={handleSaveAllocation} />}
+        {view === 'prelab' && <PreLabPanel />}
+        {view === 'maintenance' && <MaintenanceQueue benches={snapshot.benches} onRepair={handleRepair} tickets={snapshot.tickets} />}
+      </Suspense>
 
       {snapshot.allocations.length > 0 && view === 'floor' && <section className="mt-8"><div className="mb-3"><h2 className="section-title">Recent batch allocations</h2><p className="section-copy">Latest confirmed practical bench assignments.</p></div><div className="overflow-x-auto rounded-lg border border-line bg-white"><table className="w-full min-w-[680px] text-left text-sm"><thead className="bg-[#FAFAF8] text-xs uppercase text-muted"><tr><th className="px-4 py-3 font-semibold">Batch</th><th className="px-4 py-3 font-semibold">Experiment</th><th className="px-4 py-3 font-semibold">Bench</th><th className="px-4 py-3 font-semibold">Slot</th><th className="px-4 py-3 font-semibold">Roll numbers</th></tr></thead><tbody className="divide-y divide-line">{snapshot.allocations.slice(0, 8).map((allocation) => <tr key={allocation.id}><td className="px-4 py-3 font-medium text-ink">{allocation.batchName}</td><td className="px-4 py-3 text-muted">{snapshot.experiments.find((item) => item.id === allocation.experimentId)?.name ?? allocation.experimentId}</td><td className="px-4 py-3 font-mono text-xs">{allocation.benchId.toUpperCase()}</td><td className="px-4 py-3 font-mono text-xs">{allocation.slot}</td><td className="px-4 py-3 font-mono text-xs">{allocation.rollNumbers.join(', ')}</td></tr>)}</tbody></table></div></section>}
       <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4 text-xs text-muted"><span>LabFlow · Smart Engineering Lab & Practical Manager</span><span className="flex items-center gap-1.5"><FlaskConical size={13} /> Ready for the next practical</span></footer>
     </main>
 
     {notice && <div aria-live="polite" className="fixed bottom-5 right-5 z-40 flex max-w-sm items-start gap-2 rounded-lg border border-[#BBF7D0] bg-white px-4 py-3 text-sm text-ink shadow-soft" role="status"><ShieldCheck className="mt-0.5 shrink-0 text-[#15803D]" size={16} />{notice}</div>}
-    {faultBench && <FaultModal bench={faultBench} onClose={() => setFaultBench(null)} onSubmit={handleFault} role={role} />}
+    {faultBench && <FaultModal bench={faultBench} onClose={closeFaultModal} onSubmit={handleFault} role={role} />}
   </div>
 }
 
@@ -217,4 +210,8 @@ function Metric({ label, value, detail, tone, icon }: { label: string; value: nu
 
 function GaugeIcon() {
   return <Activity size={16} />
+}
+
+function ViewLoading() {
+  return <div aria-live="polite" className="panel grid min-h-52 place-items-center text-sm text-muted" role="status"><span className="flex items-center gap-3"><span className="loading-dot" /> Loading view…</span></div>
 }

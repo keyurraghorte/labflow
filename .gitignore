@@ -3,7 +3,17 @@ dist/
 dist-ssr/
 .vite/
 build/
+coverage/
+.cache/
+.tmp/
+tmp/
+temp/
 .env*
 !.env.example
 *.log
+*.tmp
+*.temp
+*.tsbuildinfo
 .vercel/
+.DS_Store
+Thumbs.db

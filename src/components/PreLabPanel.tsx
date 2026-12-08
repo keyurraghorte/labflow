@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { memo, useMemo, useState, type FormEvent } from 'react'
 import { Activity, AlertTriangle, CheckCircle2, CircleHelp, FlaskConical, Gauge, LoaderCircle } from 'lucide-react'
 import type { CircuitReading, ReadingAnalysis } from '../types/lab'
 import { analyzeReadings, generateVivaQuestions, troubleshootingHint } from '../utils/vivaAnalyzer'
@@ -9,7 +9,7 @@ const initialReadings: CircuitReading[] = [
   { parameter: 'Signal frequency', theoretical: 1000, observed: 990, unit: 'Hz' },
 ]
 
-export function PreLabPanel() {
+export const PreLabPanel = memo(function PreLabPanel() {
   const [readings, setReadings] = useState(initialReadings)
   const [analysis, setAnalysis] = useState<ReadingAnalysis[] | null>(null)
   const [error, setError] = useState('')
@@ -35,8 +35,10 @@ export function PreLabPanel() {
     }
   }
 
-  const weakest = analysis ? [...analysis].sort((left, right) => right.deviationPercent - left.deviationPercent)[0] : undefined
-  const questions = analysis ? generateVivaQuestions(analysis) : []
+  const weakest = useMemo(() => analysis
+    ? [...analysis].sort((left, right) => right.deviationPercent - left.deviationPercent)[0]
+    : undefined, [analysis])
+  const questions = useMemo(() => analysis ? generateVivaQuestions(analysis) : [], [analysis])
   const outOfToleranceCount = analysis?.filter((reading) => reading.outOfTolerance).length ?? 0
 
   return (
@@ -70,4 +72,4 @@ export function PreLabPanel() {
       </section>
     </div>
   )
-}
+})

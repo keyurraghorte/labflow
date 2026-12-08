@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { memo, useMemo, useState, type FormEvent } from 'react'
 import { CalendarClock, Check, ChevronDown, Users } from 'lucide-react'
 import type { BenchAllocation, Experiment, LabBench } from '../types/lab'
 import { LAB_SLOTS, scheduleBatch, type ScheduleDetails, type ScheduleResult } from '../utils/scheduler'
@@ -10,7 +10,7 @@ interface SchedulerPanelProps {
   onSave: (request: ScheduleDetails, result: ScheduleResult) => Promise<void>
 }
 
-export function SchedulerPanel({ benches, allocations, experiments, onSave }: SchedulerPanelProps) {
+export const SchedulerPanel = memo(function SchedulerPanel({ benches, allocations, experiments, onSave }: SchedulerPanelProps) {
   const [experimentId, setExperimentId] = useState(experiments[0]?.id ?? '')
   const [batchName, setBatchName] = useState('ECE Practical Batch A')
   const [batchSize, setBatchSize] = useState(24)
@@ -92,4 +92,4 @@ export function SchedulerPanel({ benches, allocations, experiments, onSave }: Sc
       </section>
     </div>
   )
-}
+})

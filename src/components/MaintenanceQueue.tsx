@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { CheckCircle2, Clock3, Wrench } from 'lucide-react'
 import type { FaultTicket, LabBench } from '../types/lab'
 
@@ -7,7 +8,7 @@ interface MaintenanceQueueProps {
   onRepair: (ticketId: string) => Promise<void>
 }
 
-export function MaintenanceQueue({ tickets, benches, onRepair }: MaintenanceQueueProps) {
+export const MaintenanceQueue = memo(function MaintenanceQueue({ tickets, benches, onRepair }: MaintenanceQueueProps) {
   const activeTickets = tickets.filter((ticket) => ticket.status === 'Active').sort((left, right) => {
     const leftBench = benches.find((bench) => bench.id === left.benchId)
     const rightBench = benches.find((bench) => bench.id === right.benchId)
@@ -28,4 +29,4 @@ export function MaintenanceQueue({ tickets, benches, onRepair }: MaintenanceQueu
     </section>
     <section className="panel p-5"><h2 className="section-title">Recently repaired</h2><p className="section-copy">Latest closed maintenance tickets.</p>{repairedTickets.length === 0 ? <p className="mt-6 text-sm text-muted">No completed repairs yet.</p> : <div className="mt-4 divide-y divide-line">{repairedTickets.map((ticket) => <div className="py-3 first:pt-0" key={ticket.id}><div className="flex items-center justify-between gap-3"><p className="font-semibold text-ink">{benches.find((bench) => bench.id === ticket.benchId)?.name ?? ticket.benchId}</p><span className="rounded-full border border-[#BBF7D0] bg-[#DCFCE7] px-2 py-1 text-xs font-medium text-[#15803D]">Repaired</span></div><p className="mt-1 text-xs text-muted">{ticket.description}</p>{ticket.repairedAt && <p className="mt-1 font-mono text-[11px] text-muted">{new Date(ticket.repairedAt).toLocaleDateString()}</p>}</div>)}</div>}</section>
   </div>
-}
+})

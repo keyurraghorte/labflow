@@ -30,6 +30,22 @@ LabFlow provides a lab floor view, a constraint-based batch scheduler, a mainten
 - Supabase JavaScript client and PostgreSQL with Row Level Security
 - Vercel static deployment with SPA rewrites and security headers
 
+## Architecture and Verification
+
+- `src/App.tsx` coordinates the authenticated session, active role, shared lab snapshot, and four role-filtered views. Scheduler, pre-lab, and maintenance views are loaded on demand.
+- `src/services/labRepository.ts` provides the cloud repository and validated browser-local demo fallback. `src/utils/` contains the scheduler, reading analyzer, and role-to-view permissions.
+- `supabase/schema.sql` defines the tables, role profiles, triggers, grants, and row-level security policies.
+- Vitest runs the real scheduling and analysis utilities plus UI tests for demo launch, role switching, navigation, and the fault dialog.
+
+Run the app and checks from the repository root:
+
+```bash
+npm install
+npm run dev
+npm test
+npm run build
+```
+
 ## Supabase and Vercel Setup
 
 1. Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL Editor. For an existing LabFlow project, run the updated file again to replace its old anonymous policies with authenticated policies; the migration preserves existing lab rows and demo records.

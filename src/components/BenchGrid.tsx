@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { AlertTriangle, Activity, Clock3, Wrench } from 'lucide-react'
 import type { LabBench } from '../types/lab'
 import { StatusPill } from './StatusPill'
@@ -7,7 +8,7 @@ interface BenchGridProps {
   onReportFault: (bench: LabBench) => void
 }
 
-export function BenchGrid({ benches, onReportFault }: BenchGridProps) {
+export const BenchGrid = memo(function BenchGrid({ benches, onReportFault }: BenchGridProps) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {benches.map((bench) => (
@@ -47,4 +48,4 @@ export function BenchGrid({ benches, onReportFault }: BenchGridProps) {
       ))}
     </div>
   )
-}
+})
